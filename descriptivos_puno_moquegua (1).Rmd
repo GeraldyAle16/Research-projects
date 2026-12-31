@@ -1,0 +1,153 @@
+---
+title: "Adultos mayores en Puno y Moquegua"
+author: "Geraldy Rojas López"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+# 1. Paquetes
+
+```{r}
+library(readxl)
+library(dplyr)
+library(ggplot2)
+library(sf)
+library(mapsPERU)
+library(plotly)
+library(knitr)
+```
+
+# 2. Datos
+
+```{r}
+url <- "https://raw.githubusercontent.com/GeraldyAle16/Research-projects/main/envejecimiento_puno_moquegua.xlsx"
+
+download.file(url, "datos.xlsx", mode = "wb")
+
+datos <- read_excel("datos.xlsx", sheet = "distritos")
+
+dim(datos)
+```
+
+# 3. Resumen por región
+
+```{r}
+resumen <- datos %>%
+  group_by(region) %>%
+  summarise(distritos = n(),
+            adultos_mayores = sum(adultos_mayores),
+            sin_seguro = sum(sin_seguro),
+            con_ciam = sum(ciam != "No"))
+
+kable(resumen)
+```
+
+# 4. Adultos mayores
+
+```{r}
+datos %>%
+  group_by(region) %>%
+  summarise(promedio_distritos = round(mean(pct_adultos_mayores), 1),
+            mediana = round(median(pct_adultos_mayores), 1),
+            minimo = min(pct_adultos_mayores),
+            maximo = max(pct_adultos_mayores)) %>%
+  kable()
+```
+
+```{r}
+ggplot(datos, aes(x = region, y = pct_adultos_mayores, fill = region)) +
+  geom_boxplot() +
+  labs(title = "Porcentaje de adultos mayores por distrito",
+       x = "", y = "%",
+       caption = "Fuente: INEI, Censos Nacionales 2025") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+# 5. Adultos mayores sin seguro
+
+```{r}
+datos %>%
+  group_by(region) %>%
+  summarise(promedio_distritos = round(mean(pct_sin_seguro), 1),
+            mediana = round(median(pct_sin_seguro), 1),
+            minimo = min(pct_sin_seguro),
+            maximo = max(pct_sin_seguro)) %>%
+  kable()
+```
+
+```{r}
+top <- datos %>%
+  group_by(region) %>%
+  slice_max(pct_sin_seguro, n = 5)
+
+ggplot(top, aes(x = pct_sin_seguro, y = reorder(distrito, pct_sin_seguro))) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = round(pct_sin_seguro, 1)), hjust = -0.2) +
+  facet_wrap(~region, ncol = 1, scales = "free_y") +
+  xlim(0, 30) +
+  labs(title = "Distritos con mayor % de adultos mayores sin seguro",
+       x = "%", y = "",
+       caption = "Fuente: INEI, Censos Nacionales 2025") +
+  theme_minimal()
+```
+
+# 6. CIAM
+
+```{r}
+table(datos$region, datos$ciam)
+```
+
+```{r}
+ggplot(datos, aes(x = region, fill = ciam)) +
+  geom_bar(position = "dodge") +
+  geom_text(stat = "count", aes(label = after_stat(count)),
+            position = position_dodge(0.9), vjust = -0.3) +
+  scale_fill_manual(values = c("darkorange", "steelblue")) +
+  labs(title = "Municipalidades que reportan tener CIAM",
+       x = "", y = "Municipalidades", fill = "CIAM",
+       caption = "Fuente: INEI, RENAMU 2026") +
+  theme_minimal()
+```
+
+# 7. Mapas
+
+```{r}
+mapa <- st_as_sf(map_DIST) %>%
+  inner_join(datos, by = c("COD_DISTRITO" = "ubigeo"))
+
+nrow(mapa)
+```
+
+## Porcentaje de adultos mayores
+
+```{r, fig.width=8, fig.height=8}
+plot_ly(mapa, split = ~COD_DISTRITO, color = ~pct_adultos_mayores, colors = "Blues",
+        text = ~paste0(distrito, ": ", pct_adultos_mayores, "%"), hoverinfo = "text", hoveron = "fills",
+        alpha = 1, stroke = I("black"), span = I(0.5), showlegend = FALSE)
+```
+
+Fuente: INEI, Censos Nacionales 2025.
+
+## Porcentaje de adultos mayores sin seguro
+
+```{r, fig.width=8, fig.height=8}
+plot_ly(mapa, split = ~COD_DISTRITO, color = ~pct_sin_seguro, colors = "Reds",
+        text = ~paste0(distrito, ": ", pct_sin_seguro, "%"), hoverinfo = "text", hoveron = "fills",
+        alpha = 1, stroke = I("black"), span = I(0.5), showlegend = FALSE)
+```
+
+Fuente: INEI, Censos Nacionales 2025.
+
+## Municipalidades que reportan tener CIAM
+
+```{r, fig.width=8, fig.height=8}
+plot_ly(mapa, split = ~COD_DISTRITO, color = ~ciam, colors = c("darkorange", "steelblue"),
+        text = ~paste0(distrito, ": ", ciam), hoverinfo = "text", hoveron = "fills",
+        alpha = 1, stroke = I("black"), span = I(0.5), showlegend = FALSE)
+```
+
+Fuente: INEI, RENAMU 2026. Azul: tiene CIAM. Naranja: no tiene CIAM.

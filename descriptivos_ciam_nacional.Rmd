@@ -1,0 +1,134 @@
+---
+title: "Centros Integrales de Atención al Adulto Mayor (CIAM) en el Perú"
+author: "Geraldy Rojas López"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+
+# 1. Paquetes
+
+```{r}
+library(readxl)
+library(dplyr)
+library(ggplot2)
+library(sf)
+library(mapsPERU)
+library(plotly)
+library(knitr)
+```
+
+# 2. Datos
+
+```{r}
+url <- "https://raw.githubusercontent.com/GeraldyAle16/Research-projects/main/ciam_nacional_renamu.xlsx"
+
+download.file(url, "ciam_nacional.xlsx", mode = "wb")
+
+ciam <- read_excel("ciam_nacional.xlsx", sheet = "ciam_nacional")
+departamentos <- read_excel("ciam_nacional.xlsx", sheet = "resumen_departamento")
+
+dim(ciam)
+```
+
+# 3. Municipalidades con CIAM
+
+```{r}
+ciam %>%
+  count(ciam) %>%
+  mutate(porcentaje = round(n / sum(n) * 100, 1)) %>%
+  kable()
+```
+
+# 4. CIAM por departamento
+
+```{r}
+departamentos %>%
+  select(departamento, municipalidades, con_ciam, sin_ciam, pct_con_ciam) %>%
+  kable()
+```
+
+```{r, fig.height=7}
+ggplot(departamentos, aes(x = pct_con_ciam, y = reorder(departamento, pct_con_ciam))) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = pct_con_ciam), hjust = -0.2, size = 3) +
+  xlim(0, 110) +
+  labs(title = "Municipalidades que reportan tener CIAM por departamento",
+       x = "%", y = "",
+       caption = "Fuente: INEI, RENAMU 2026") +
+  theme_minimal()
+```
+
+# 5. Beneficiarios registrados
+
+```{r}
+ciam %>%
+  filter(ciam != "No") %>%
+  summarise(municipalidades = n(),
+            total = sum(beneficiarios_ciam),
+            promedio = round(mean(beneficiarios_ciam), 1),
+            mediana = median(beneficiarios_ciam),
+            minimo = min(beneficiarios_ciam),
+            maximo = max(beneficiarios_ciam)) %>%
+  kable()
+```
+
+# 6. Cambio entre RENAMU 2025 y 2026
+
+```{r}
+ciam %>%
+  count(cambio_2025_2026) %>%
+  kable()
+```
+
+# 7. Mapa por departamento
+
+```{r}
+mapa_dep <- st_as_sf(map_DEP) %>%
+  mutate(cod_departamento = substr(COD_DEPARTAMENTO, 1, 2)) %>%
+  inner_join(departamentos, by = "cod_departamento")
+
+nrow(mapa_dep)
+```
+
+```{r, fig.width=8, fig.height=9}
+plot_ly(mapa_dep, split = ~cod_departamento, color = ~pct_con_ciam, colors = "Blues",
+        text = ~paste0(departamento, ": ", pct_con_ciam, "%"),
+        hoverinfo = "text", hoveron = "fills",
+        alpha = 1, stroke = I("black"), span = I(0.5), showlegend = FALSE)
+```
+
+Fuente: INEI, RENAMU 2026.
+
+# 8. Mapa por distrito
+
+```{r}
+mapa_dist <- st_as_sf(map_DIST) %>%
+  inner_join(ciam, by = c("COD_DISTRITO" = "ubigeo"))
+
+nrow(mapa_dist)
+```
+
+```{r, fig.width=8, fig.height=10}
+ggplot(mapa_dist) +
+  geom_sf(aes(fill = ciam), color = NA) +
+  geom_sf(data = mapa_dep, fill = NA, color = "black") +
+  scale_fill_manual(values = c("darkorange", "steelblue")) +
+  labs(title = "Municipalidades que reportan tener CIAM", fill = "CIAM",
+       caption = "Fuente: INEI, RENAMU 2026") +
+  theme_void()
+```
+
+# 9. Distritos de un departamento
+
+```{r, fig.width=8, fig.height=8}
+elegido <- filter(mapa_dist, departamento == "LORETO")
+
+plot_ly(elegido, split = ~COD_DISTRITO, color = ~ciam, colors = c("darkorange", "steelblue"),
+        text = ~paste0(distrito, ": ", ciam), hoverinfo = "text", hoveron = "fills",
+        alpha = 1, stroke = I("black"), span = I(0.5), showlegend = FALSE)
+```
+
+Fuente: INEI, RENAMU 2026. Azul: tiene CIAM. Naranja: no tiene CIAM.
